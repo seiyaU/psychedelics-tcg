@@ -12,6 +12,10 @@
     <h1>Create a card</h1>
 
     <form id="card-form">
+    <label>
+      Invitation code
+      <input id="card-invite" type="password" required>
+    </label>
       <fieldset>
         <legend>Artwork</legend>
         <label for="artwork">Choose a PNG or JPEG</label>
@@ -57,7 +61,7 @@
     </form>
 
     <img id="generated-card" alt="Generated card preview" hidden>
-    <button id="save-card" type="button" disabled>Save this card</button>
+    <button id="submit-card" type="button" disabled>Submit for review</button>
     
   </main>
 </body>

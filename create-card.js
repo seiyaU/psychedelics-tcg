@@ -11,13 +11,14 @@ const generateButton = document.querySelector("#generate-preview");
 const previewStatus = document.querySelector("#preview-status");
 const generatedCard = document.querySelector("#generated-card");
 const saveButton = document.querySelector("#save-card");
+const inviteInput = document.querySelector("#card-invite");
+let completedPng = null;
 
 let artwork = null;
 let drag = null;
 let previewUrl = null;
 let previewId = null;
 
-// 画像が枠を覆う倍率と、枠からはみ出す幅・高さを求める。
 function cropGeometry() {
   const baseScale = Math.max(
     canvas.width / artwork.naturalWidth,
@@ -49,7 +50,6 @@ function drawCrop() {
   cropY.disabled = extraY < 1;
 }
 
-// 画像を選んだら、読み込んで切り抜き枠に表示する。
 artworkInput.addEventListener("change", async () => {
   const file = artworkInput.files[0];
   artwork = null;
@@ -141,6 +141,7 @@ cardForm.addEventListener("submit", async (event) => {
 
   generateButton.disabled = true;
   previewId = null;
+  completedPng = null;
   saveButton.disabled = true;
   generatedCard.hidden = true;
   previewStatus.textContent = "Generating card…";
@@ -158,6 +159,7 @@ cardForm.addEventListener("submit", async (event) => {
 
     const response = await fetch("/cards/preview", {
       method: "POST",
+      headers: { "X-Card-Invite": inviteInput.value.trim() },
       body: details,
     });
 
@@ -172,6 +174,7 @@ cardForm.addEventListener("submit", async (event) => {
     }
 
     const completedImage = await response.blob();
+    completedPng = completedImage;
     const newPreviewUrl = URL.createObjectURL(completedImage);
 
     if (previewUrl) URL.revokeObjectURL(previewUrl);
@@ -189,30 +192,37 @@ cardForm.addEventListener("submit", async (event) => {
   }
 });
 
-// 表示中のプレビューIDを送り、生成済みのカードを保存する。
 saveButton.addEventListener("click", async () => {
-  if (!previewId || saveButton.disabled) return;
+  if (!previewId || !completedPng || saveButton.disabled) return;
 
   saveButton.disabled = true;
   generateButton.disabled = true;
   previewStatus.textContent = "Saving card…";
 
   try {
+    const submission = new FormData();
+    submission.append("preview_id", previewId);
+    submission.append("completed_png", completedPng, "card.png");
+
     const response = await fetch("/cards", {
       method: "POST",
-      body: new URLSearchParams({ preview_id: previewId }),
+      headers: { "X-Card-Invite": inviteInput.value.trim() },
+      body: submission,
     });
     const result = await response.json().catch(() => ({}));
 
     if (!response.ok) {
-      if (response.status === 409) previewId = null;
+      if (response.status === 409) 
+        previewId = null;
+        completedPng = null;
       throw new Error(result.error || "Could not save the card.");
     }
 
     previewId = null;
-    previewStatus.textContent = `Card saved. ID: ${result.id}`;
+    completedPng = null;
+    previewStatus.textContent = `Submitted for review. Card ID: ${result.id}`;
   } catch (error) {
-    previewStatus.textContent = error.message || "Could not save the card.";
+    previewStatus.textContent = error.message || "Could not submit the card.";
   } finally {
     saveButton.disabled = !previewId;
     generateButton.disabled = false;

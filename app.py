@@ -8,11 +8,13 @@ from psycopg.rows import dict_row
 from flask import Flask, abort, jsonify, render_template, request, send_file, redirect, url_for
 from PIL import Image, UnidentifiedImageError
 from create_card import BASE_DIR, CARD_SIZE, create_card
-from threading import Lock
 from uuid import uuid4
 import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from hashlib import sha256
+from secrets import compare_digest
+from itsdangerous import BadData, URLSafeTimedSerializer
 
 
 app = Flask(__name__)
@@ -20,7 +22,6 @@ app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 CARD_CREATION_ENABLED = os.environ.get("ENABLE_CARD_CREATION") == "1"
 CARD_BUCKET = "card-images"
 pending_preview = None
-preview_lock = Lock()
 
 @app.cli.command("init-db")
 def init_db():
@@ -49,11 +50,35 @@ def init_db():
     click.echo("Neon database ready: cards table exists.")
 
 @app.get("/")
+def home():
+    return redirect(url_for("gallery"))
+
+@app.get("/create")
 def create_card_page():
     if not CARD_CREATION_ENABLED:
-        return redirect(url_for("gallery"))
+        abort(404)
 
     return send_file(BASE_DIR / "create-card.html")
+
+def require_card_invite():
+    if not CARD_CREATION_ENABLED:
+        abort(404)
+
+    expected = os.environ.get("CARD_INVITE_CODE")
+    if not expected:
+        abort(503, description="Card submissions are unavailable.")
+
+    submitted = request.headers.get("X-Card-Invite", "")
+    if not compare_digest(expected.encode(), submitted.encode()):
+        abort(403)
+
+
+def preview_serializer():
+    secret = os.environ.get("CARD_PREVIEW_SECRET")
+    if not secret:
+        abort(503, description="Card previews are unavailable.")
+
+    return URLSafeTimedSerializer(secret, salt="card-preview")
 
 
 @app.get("/create-card.js")
@@ -68,11 +93,7 @@ def card_styles():
 
 @app.post("/cards/preview")
 def preview_card():
-    global pending_preview
-
-    if not CARD_CREATION_ENABLED:
-        abort(404)
-
+    require_card_invite()
     artwork = request.files.get("artwork")
     name = request.form.get("name", "").strip()
     flavor_text = request.form.get("flavor_text", "").strip()
@@ -94,6 +115,9 @@ def preview_card():
 
     if not name or artwork is None:
         return jsonify(error="Enter a card name and choose an image."), 400
+
+    if len(name) > 80 or len(flavor_text) > 240:
+        return jsonify(error="Use a shorter card name or flavor text."), 400
 
     try:
         atk = int(request.form.get("atk", ""))
@@ -126,17 +150,15 @@ def preview_card():
     output = BytesIO()
     completed_card.save(output, format="PNG")
     png = output.getvalue()
-    preview_id = uuid4().hex
 
-    with preview_lock:
-        pending_preview = (
-            preview_id,
-            (name, atk, defense, hp, flavor_text or None, spotify_url or None),
-            png,
-        )
+    preview_token = preview_serializer().dumps({
+        "id": uuid4().hex,
+        "values": [name, atk, defense, hp, flavor_text or None, spotify_url or None],
+        "png_sha256": sha256(png).hexdigest(),
+    })
 
     response = send_file(BytesIO(png), mimetype="image/png")
-    response.headers["X-Preview-ID"] = preview_id
+    response.headers["X-Preview-ID"] = preview_token
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -152,47 +174,54 @@ def card_storage():
 
 @app.post("/cards")
 def save_card():
-    if not CARD_CREATION_ENABLED:
-        abort(404)
+    require_card_invite()
 
-    preview_id = request.form.get("preview_id", "")
+    token = request.form.get("preview_id", "")
+    artwork = request.files.get("completed_png")
 
-    with preview_lock:
-        if pending_preview is None or pending_preview[0] != preview_id:
-            return jsonify(error="Generate a new preview before saving."), 409
+    try:
+        preview = preview_serializer().loads(token, max_age=30 * 60)
+    except BadData:
+        return jsonify(error="Generate a new preview before submitting."), 409
 
-        _, card_values, png = pending_preview
-        image_path = f"cards/{preview_id}.png"
+    if artwork is None:
+        return jsonify(error="The completed card image is missing."), 400
 
-        try:
-            storage = card_storage()
-            storage.put_object(
-                Bucket=CARD_BUCKET,
-                Key=image_path,
-                Body=png,
-                ContentType="image/png",
+    png = artwork.read()
+    if not compare_digest(sha256(png).hexdigest(), preview["png_sha256"]):
+        return jsonify(error="The image does not match the preview."), 400
+
+    image_path = f"cards/{preview['id']}.png"
+
+    try:
+        card_storage().put_object(
+            Bucket=CARD_BUCKET,
+            Key=image_path,
+            Body=png,
+            ContentType="image/png",
+        )
+
+        with psycopg.connect(
+            os.environ["DATABASE_URL"], connect_timeout=10,
+        ) as connection:
+            connection.execute(
+                """
+                INSERT INTO public.cards
+                    (name, atk, def, hp, flavor_text, spotify_url, image_path,
+                     review_status, gallery_visible)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', FALSE)
+                ON CONFLICT (image_path) DO NOTHING
+                """,
+                (*preview["values"], image_path),
             )
+            card_id = connection.execute(
+                "SELECT id FROM public.cards WHERE image_path = %s",
+                (image_path,),
+            ).fetchone()[0]
 
-            with psycopg.connect(
-                os.environ["DATABASE_URL"], connect_timeout=10,
-            ) as connection:
-                connection.execute(
-                    """
-                    INSERT INTO cards
-                        (name, atk, def, hp, flavor_text, spotify_url, image_path)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (image_path) DO NOTHING
-                    """,
-                    (*card_values, image_path),
-                )
-                card_id = connection.execute(
-                    "SELECT id FROM cards WHERE image_path = %s",
-                    (image_path,),
-                ).fetchone()[0]
-
-        except (KeyError, BotoCoreError, ClientError, psycopg.Error) as error:
-            app.logger.error("Card save failed: %s", type(error).__name__)
-            return jsonify(error="Could not save the card. Try again."), 500
+    except (KeyError, BotoCoreError, ClientError, psycopg.Error) as error:
+        app.logger.error("Card submission failed: %s", type(error).__name__)
+        return jsonify(error="Could not submit the card. Try again."), 500
 
     return jsonify(id=card_id, image_path=image_path)
 
