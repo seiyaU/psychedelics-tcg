@@ -10,7 +10,7 @@ const cardForm = document.querySelector("#card-form");
 const generateButton = document.querySelector("#generate-preview");
 const previewStatus = document.querySelector("#preview-status");
 const generatedCard = document.querySelector("#generated-card");
-const saveButton = document.querySelector("#save-card");
+const saveButton = document.querySelector("#submit-card");
 const inviteInput = document.querySelector("#card-invite");
 let completedPng = null;
 
