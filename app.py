@@ -5,7 +5,7 @@ import click
 import psycopg
 from contextlib import closing
 from psycopg.rows import dict_row
-from flask import Flask, abort, jsonify, render_template, request, send_file, redirect, url_for
+from flask import Flask, abort, jsonify, render_template, request, send_file, redirect, url_for, session
 from PIL import Image, UnidentifiedImageError
 from create_card import BASE_DIR, CARD_SIZE, create_card
 from uuid import uuid4
@@ -15,10 +15,28 @@ from botocore.exceptions import BotoCoreError, ClientError
 from hashlib import sha256
 from secrets import compare_digest
 from itsdangerous import BadData, URLSafeTimedSerializer
+from datetime import timedelta
+from functools import wraps
+from secrets import token_urlsafe
+from flask_limiter import Limiter
+from werkzeug.security import check_password_hash
 
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+app.config.update(
+    SECRET_KEY=os.environ.get("FLASK_SECRET_KEY"),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("ADMIN_COOKIE_SECURE", "1") == "1",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=2),
+    SESSION_REFRESH_EACH_REQUEST=False,
+)
+limiter = Limiter(
+    key_func=lambda: "admin-login",
+    app=app,
+    storage_uri="memory://",
+)
 CARD_CREATION_ENABLED = os.environ.get("ENABLE_CARD_CREATION") == "1"
 CARD_BUCKET = "card-images"
 pending_preview = None
@@ -271,6 +289,141 @@ def gallery_card_image(card_id):
     image_response = send_file(BytesIO(png), mimetype="image/png")
     image_response.headers["Cache-Control"] = "no-store"
     return image_response
+
+def admin_required(view):
+    @wraps(view)
+    def protected_view(*args, **kwargs):
+        if session.get("is_admin") is not True:
+            return redirect(url_for("admin_login"))
+        return view(*args, **kwargs)
+
+    return protected_view
+
+
+def check_admin_form():
+    expected = session.get("csrf_token", "")
+    submitted = request.form.get("csrf_token", "")
+
+    if not expected or not compare_digest(expected.encode(), submitted.encode()):
+        abort(400, description="Reload the page and try again.")
+
+
+@app.after_request
+def prevent_admin_caching(response):
+    if request.path.startswith("/admin/"):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/admin/login")
+def admin_login():
+    if not app.secret_key or not os.environ.get("ADMIN_PASSWORD_HASH"):
+        abort(503, description="Admin login is not configured.")
+
+    if "csrf_token" not in session:
+        session["csrf_token"] = token_urlsafe(32)
+
+    return render_template("admin_login.html")
+
+
+@app.post("/admin/login")
+@limiter.limit("5 per minute")
+def admin_sign_in():
+    password_hash = os.environ.get("ADMIN_PASSWORD_HASH")
+    if not app.secret_key or not password_hash:
+        abort(503, description="Admin login is not configured.")
+
+    check_admin_form()
+    password = request.form.get("password", "")
+
+    if len(password) > 256 or not check_password_hash(password_hash, password):
+        return render_template("admin_login.html", error="Incorrect password."), 401
+
+    session.clear()
+    session.permanent = True
+    session["is_admin"] = True
+    session["csrf_token"] = token_urlsafe(32)
+    return redirect(url_for("admin_cards"), code=303)
+
+
+@app.post("/admin/logout")
+@admin_required
+def admin_sign_out():
+    check_admin_form()
+    session.clear()
+    return redirect(url_for("admin_login"), code=303)
+
+
+@app.get("/admin/cards")
+@admin_required
+def admin_cards():
+    with psycopg.connect(
+        os.environ["DATABASE_URL"], connect_timeout=10, row_factory=dict_row,
+    ) as connection:
+        cards = connection.execute(
+            """
+            SELECT id, name, atk, def, hp, flavor_text, spotify_url,
+                   review_status, gallery_visible
+            FROM public.cards
+            ORDER BY (review_status = 'pending') DESC, id DESC
+            """
+        ).fetchall()
+
+    return render_template("admin_cards.html", cards=cards)
+
+
+@app.get("/admin/cards/<int:card_id>/image")
+@admin_required
+def admin_card_image(card_id):
+    with psycopg.connect(
+        os.environ["DATABASE_URL"], connect_timeout=10,
+    ) as connection:
+        row = connection.execute(
+            "SELECT image_path FROM public.cards WHERE id = %s",
+            (card_id,),
+        ).fetchone()
+
+    if row is None:
+        abort(404)
+
+    response = card_storage().get_object(Bucket=CARD_BUCKET, Key=row[0])
+    with closing(response["Body"]) as body:
+        return send_file(BytesIO(body.read()), mimetype="image/png")
+
+
+@app.post("/admin/cards/<int:card_id>/<action>")
+@admin_required
+def admin_card_action(card_id, action):
+    check_admin_form()
+
+    if action == "approve":
+        query = """
+            UPDATE public.cards
+            SET review_status = 'approved', gallery_visible = FALSE
+            WHERE id = %s AND review_status = 'pending'
+            RETURNING id
+        """
+        values = (card_id,)
+    elif action in ("publish", "unpublish"):
+        query = """
+            UPDATE public.cards
+            SET gallery_visible = %s
+            WHERE id = %s AND review_status = 'approved'
+            RETURNING id
+        """
+        values = (action == "publish", card_id)
+    else:
+        abort(404)
+
+    with psycopg.connect(
+        os.environ["DATABASE_URL"], connect_timeout=10,
+    ) as connection:
+        updated = connection.execute(query, values).fetchone()
+
+    if updated is None:
+        abort(409, description="This action is unavailable for the card.")
+
+    return redirect(url_for("admin_cards"), code=303)
 
 @app.errorhandler(413)
 def artwork_too_large(_error):

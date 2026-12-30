@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Card review | Psychedelics TCG</title>
+  <link rel="stylesheet" href="{{ url_for('card_styles') }}">
+</head>
+<body>
+  <main>
+    <h1>Card review</h1>
+    <p><a href="{{ url_for('gallery') }}">Open public gallery</a></p>
+
+    <form method="post" action="{{ url_for('admin_sign_out') }}">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <button type="submit">Sign out</button>
+    </form>
+
+    {% for card in cards %}
+      <article>
+        <h2>{{ card.name }} · #{{ card.id }}</h2>
+        <img src="{{ url_for('admin_card_image', card_id=card.id) }}"
+             alt="{{ card.name }} card" width="180" height="240" loading="lazy">
+        <p>ATK {{ card.atk }} · DEF {{ card.def }} · HP {{ card.hp }}</p>
+        {% if card.flavor_text %}<p>{{ card.flavor_text }}</p>{% endif %}
+        {% if card.spotify_url %}<p>{{ card.spotify_url }}</p>{% endif %}
+        <p>
+          {{ card.review_status | capitalize }}
+          · {{ 'Listed' if card.gallery_visible else 'Unlisted' }}
+        </p>
+
+        {% if card.review_status == 'pending' %}
+          {% set action, label = 'approve', 'Approve' %}
+        {% elif card.review_status == 'approved' and card.gallery_visible %}
+          {% set action, label = 'unpublish', 'Remove from gallery' %}
+        {% elif card.review_status == 'approved' %}
+          {% set action, label = 'publish', 'List in gallery' %}
+        {% else %}
+          {% set action = none %}
+        {% endif %}
+
+        {% if action %}
+          <form method="post"
+                action="{{ url_for('admin_card_action', card_id=card.id, action=action) }}">
+            <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+            <button type="submit">{{ label }}</button>
+          </form>
+        {% endif %}
+      </article>
+    {% else %}
+      <p>No cards to review yet.</p>
+    {% endfor %}
+  </main>
+</body>
+</html>

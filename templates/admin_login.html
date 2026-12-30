@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin sign-in | Psychedelics TCG</title>
+  <link rel="stylesheet" href="{{ url_for('card_styles') }}">
+</head>
+<body>
+  <main>
+    <h1>Admin sign-in</h1>
+    {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+
+    <form method="post" action="{{ url_for('admin_sign_in') }}">
+      <input type="hidden" name="csrf_token" value="{{ session.csrf_token }}">
+      <label>
+        Password
+        <input type="password" name="password"
+               autocomplete="current-password" maxlength="256" required>
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+  </main>
+</body>
+</html>
