@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Card Gallery | Psychedelics TCG</title>
+  <link rel="stylesheet" href="{{ url_for('card_styles') }}">
+</head>
+<body>
+  <main>
+    <h1>Card Gallery</h1>
+
+    {% for card in cards %}
+      <article>
+        <h2>{{ card.name }}</h2>
+        <img
+          src="{{ url_for('gallery_card_image', card_id=card.id) }}"
+          alt="Illustrated card for {{ card.name }}"
+          width="240"
+          height="320"
+          loading="lazy"
+        >
+        <p>ATK {{ card.atk }} · DEF {{ card.def }} · HP {{ card.hp }}</p>
+      </article>
+    {% else %}
+      <p>No cards are listed yet.</p>
+    {% endfor %}
+  </main>
+</body>
+</html>

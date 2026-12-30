@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create a card | Psychedelics TCG</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./create-card.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Create a card</h1>
+
+    <form id="card-form">
+      <fieldset>
+        <legend>Artwork</legend>
+        <label for="artwork">Choose a PNG or JPEG</label>
+        <input id="artwork" type="file" accept="image/png,image/jpeg" required>
+
+        <p id="crop-help">Drag the artwork or use the position sliders.</p>
+        <canvas id="crop-preview" width="768" height="1024"
+                aria-label="Artwork crop preview" aria-describedby="crop-help">
+          Your browser does not support the artwork preview.
+        </canvas>
+
+        <label for="crop-x">Horizontal position</label>
+        <input id="crop-x" type="range" min="0" max="100" value="50" disabled>
+
+        <label for="crop-y">Vertical position</label>
+        <input id="crop-y" type="range" min="0" max="100" value="50" disabled>
+
+        <label for="zoom">Zoom</label>
+        <input id="zoom" type="range" min="1" max="3" step="0.01" value="1" disabled>
+
+        <p id="crop-status" role="status"></p>
+      </fieldset>
+
+      <fieldset>
+        <legend>Card details</legend>
+        <label>Card name <input name="name" required></label>
+        <label>ATK <input name="atk" type="number" min="0" step="1" required></label>
+        <label>DEF <input name="defense" type="number" min="0" step="1" required></label>
+        <label>HP <input name="hp" type="number" min="1" step="1" required></label>
+        <label>Flavor text (optional) <input name="flavor_text"></label>
+        <label>
+        Spotify URL (optional)
+        <input
+          type="url"
+          name="spotify_url"
+          placeholder="https://open.spotify.com/track/..."
+          maxlength="512"
+        >
+        </label>
+      </fieldset>
+      <button id="generate-preview" type="submit">Generate preview</button>
+      <p id="preview-status" role="status"></p>
+    </form>
+
+    <img id="generated-card" alt="Generated card preview" hidden>
+    <button id="save-card" type="button" disabled>Save this card</button>
+    
+  </main>
+</body>
+</html>

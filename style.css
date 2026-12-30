@@ -1,0 +1,125 @@
+html { background: rgb(228, 2, 201) !important; }
+* {
+    box-sizing: border-box;
+}
+
+body {
+    font-family: system-ui, sans-serif;
+    margin: 0;
+    color: #f4f4f4;
+    background: #07110d;
+}
+
+main {
+    width: min(100% - 2rem, 52rem);
+    margin-inline: auto;
+    padding-block: 2rem;
+
+}
+
+.card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: min(100%, 22rem);
+    aspect-ratio: 0.72;
+    margin-block: 1rem;
+    padding: 1.25rem;
+    overflow: hidden;
+    border-radius: 1.25rem;
+    background: linear-gradient(148deg, #296448, #10261d 55%, #07110d);
+    box-shadow: 0 1rem 2rem rgb(0 0 0 / 35%);
+}
+
+.card h2 {
+    margin: 0;
+    font-family: Georgia, serif;
+    overflow-wrap: anywhere;
+}
+
+.card_art {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4/3;
+    object-fit: cover;
+    border-radius: 0.6rem;
+ }
+
+ .card_status {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin:auto 0 0;
+    text-align: center;
+ }
+
+ .card_status dt {
+    color: #b7ed78;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+ }
+
+.card_status dd {
+    margin: 0.25rem 0 0;
+    font-size: 1.25rem;
+    font-weight: 700;
+}
+
+.card_flavor {
+    margin: 0;
+    color: #d0dfd4;
+    font-family: Georgia, serif;
+    font-style: italic;
+    line-height: 1.5;
+}
+
+.card::before,
+.card::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+}
+
+.card::before {
+    inset: 0.5rem;
+    border: 1px solid rgb(218 245 196 / 30%);
+    border-radius: 0.9rem;
+}
+
+.card::after {
+    top: 35%;
+    left: -25%;
+    width: 150%;
+    height: 12%;
+    background: rgb(234 255 204 / 15%);
+    filter: blur(12px);
+    transform: rotate(-35deg);
+}
+
+.card > * {
+    position: relative;
+    z-index: 1;
+}
+
+#card-form fieldset {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1rem;
+}
+
+#crop-preview {
+  display: block;
+  width: min(100%, 20rem);
+  height: auto;
+  background: #101418;
+  outline: 1px solid #71977c;
+  touch-action: none;
+  cursor: grab;
+}
+
+#generated-card {
+  width: min(100%, 20rem);
+  height: auto;
+}
+
